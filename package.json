@@ -8,7 +8,7 @@
     "dev": "nodemon app.js"
   },
   "keywords": ["realtime", "tracking", "socket.io", "leaflet", "geolocation"],
-  "author": "Your Name",
+  "author": "Rupam Ghosh",
   "license": "MIT",
   "dependencies": {
     "express": "^4.18.2",
