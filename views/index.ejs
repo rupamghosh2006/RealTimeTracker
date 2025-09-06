@@ -5,10 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Real-time Location Tracker</title>
     
-    <!-- Leaflet CSS -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" 
-          integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" 
-          crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <!-- MapLibre GL JS CSS -->
+    <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
     
     <!-- Custom CSS -->
     <link rel="stylesheet" href="/css/style.css">
@@ -37,6 +35,7 @@
             <div>2. Wait for GPS to find your location</div>
             <div>3. Your location shows as a blue marker</div>
             <div>4. Other users appear as red markers</div>
+            <div>5. Use mouse/touch to zoom and pan</div>
         </div>
         <button id="close-instructions" class="close-btn">×</button>
     </div>
@@ -46,13 +45,12 @@
         <button id="center-location" class="control-btn" title="Center on my location">📍</button>
         <button id="toggle-tracking" class="control-btn" title="Toggle tracking">⏸️</button>
         <button id="clear-markers" class="control-btn" title="Clear all markers">🗑️</button>
+        <button id="toggle-style" class="control-btn" title="Toggle map style">🗺️</button>
     </div>
     
     <!-- Scripts -->
-    <!-- Leaflet JavaScript -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet-src.min.js" 
-            integrity="sha512-3/WyQrhTdqSVmSifQS62akgtNBhZha2lS44TnoN9Jk3J01FvsKK4suVmz6t5FtccGb5iJw58GoFhBjPE5EPc8Q==" 
-            crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <!-- MapLibre GL JS -->
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     
     <!-- Socket.IO JavaScript -->
     <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" 

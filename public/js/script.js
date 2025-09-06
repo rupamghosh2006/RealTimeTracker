@@ -1,21 +1,85 @@
-const socket = io();
+// Socket.IO connection with retry logic
+const socket = io({
+    transports: ['websocket', 'polling'],
+    upgrade: true,
+    rememberUpgrade: true,
+    timeout: 20000,
+    forceNew: false,
+    autoConnect: true,
+    reconnection: true,
+    reconnectionAttempts: 5,
+    reconnectionDelay: 1000
+});
 
-// Initialize map
-const map = L.map("map").setView([0, 0], 2);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '© OpenStreetMap contributors'
-}).addTo(map);
+// Map styles configuration
+const mapStyles = {
+    street: 'https://demotiles.maplibre.org/style.json',
+    satellite: {
+        version: 8,
+        sources: {
+            'satellite': {
+                type: 'raster',
+                tiles: [
+                    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+                ],
+                tileSize: 256,
+                attribution: '© Esri'
+            }
+        },
+        layers: [
+            {
+                id: 'satellite',
+                type: 'raster',
+                source: 'satellite'
+            }
+        ]
+    },
+    dark: {
+        version: 8,
+        sources: {
+            'dark': {
+                type: 'raster',
+                tiles: [
+                    'https://{a-c}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+                ],
+                tileSize: 256,
+                attribution: '© CARTO'
+            }
+        },
+        layers: [
+            {
+                id: 'dark',
+                type: 'raster',
+                source: 'dark'
+            }
+        ]
+    }
+};
 
+let currentStyleIndex = 0;
+const styleNames = ['street', 'satellite', 'dark'];
+
+// Initialize MapLibre GL JS map
+const map = new maplibregl.Map({
+    container: 'map',
+    style: mapStyles.street,
+    center: [0, 0],
+    zoom: 2,
+    bearing: 0,
+    pitch: 0,
+    antialias: true,
+    attributionControl: true
+});
+
+// Tracking variables
 const markers = {};
 let userMarker = null;
+let userAccuracyCircle = null;
+let isLocationFound = false;
+let trackingEnabled = true;
+let watchId = null;
 
-// Debug functions
-function updateDebug(coords, accuracy, users = 0) {
-    document.getElementById('debug-coords').textContent = coords ? `Coordinates: ${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}` : 'Coordinates: Not available';
-    document.getElementById('debug-accuracy').textContent = accuracy ? `Accuracy: ±${Math.round(accuracy)}m` : 'Accuracy: Unknown';
-    document.getElementById('debug-users').textContent = `Connected users: ${users}`;
-}
-
+// Status and debug functions
 function updateStatus(message, type = 'normal') {
     const statusEl = document.getElementById('status');
     if (statusEl) {
@@ -27,266 +91,302 @@ function updateStatus(message, type = 'normal') {
     console.log('Status:', message);
 }
 
-// Test if geolocation is available
-function testGeolocation() {
-    console.log('Testing geolocation support...');
-    updateStatus("🔍 Checking location support...");
+function updateDebug(coords, accuracy, users = 0, connection = 'Unknown') {
+    document.getElementById('debug-coords').textContent = coords ? 
+        `Coordinates: ${coords.lng.toFixed(6)}, ${coords.lat.toFixed(6)}` : 
+        'Coordinates: Not available';
+    document.getElementById('debug-accuracy').textContent = accuracy ? 
+        `Accuracy: ±${Math.round(accuracy)}m` : 
+        'Accuracy: Unknown';
+    document.getElementById('debug-users').textContent = `Connected users: ${users}`;
+    document.getElementById('debug-connection').textContent = `Status: ${connection}`;
+}
+
+// Create custom marker elements
+function createMarkerElement(isCurrentUser = false, accuracy = null) {
+    const el = document.createElement('div');
+    el.className = 'custom-marker';
+    
+    const color = isCurrentUser ? '#007bff' : '#dc3545';
+    const size = isCurrentUser ? 16 : 12;
+    
+    el.innerHTML = `
+        <div class="marker-dot ${isCurrentUser ? 'current' : 'other'}" style="
+            width: ${size}px;
+            height: ${size}px;
+            background-color: ${color};
+            border: 3px solid white;
+            border-radius: 50%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            ${isCurrentUser ? 'animation: pulse 2s infinite;' : ''}
+        "></div>
+        <style>
+            .custom-marker {
+                cursor: pointer;
+            }
+            @keyframes pulse {
+                0% { box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 0 ${color}40; }
+                70% { box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 12px ${color}00; }
+                100% { box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 0 ${color}00; }
+            }
+        </style>
+    `;
+    
+    return el;
+}
+
+// Geolocation functions
+function initializeLocation() {
+    updateStatus("🔍 Finding your location...");
     
     if (!navigator.geolocation) {
-        updateStatus("❌ Geolocation not supported", 'error');
-        console.error('Geolocation is not supported by this browser');
-        return false;
+        updateStatus("❌ Geolocation not supported by this browser", 'error');
+        return;
+    }
+
+    const geoOptions = {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: 15000
+    };
+
+    // Get initial position
+    navigator.geolocation.getCurrentPosition(
+        onLocationSuccess,
+        onLocationError,
+        geoOptions
+    );
+
+    // Start continuous tracking
+    if (trackingEnabled) {
+        watchId = navigator.geolocation.watchPosition(
+            onLocationUpdate,
+            onLocationError,
+            {
+                ...geoOptions,
+                maximumAge: 5000
+            }
+        );
+    }
+}
+
+function onLocationSuccess(position) {
+    const { latitude, longitude, accuracy, heading, speed } = position.coords;
+    const timestamp = position.timestamp;
+    
+    console.log(`Location found: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`);
+    console.log(`Accuracy: ${accuracy}m, Heading: ${heading}, Speed: ${speed}`);
+    
+    updateDebug({lng: longitude, lat: latitude}, accuracy);
+    
+    if (accuracy > 100000) {
+        console.warn('Very poor accuracy detected, trying to get better fix...');
+        updateStatus(`⚠️ Poor GPS signal (±${Math.round(accuracy/1000)}km) - Getting better fix...`, 'error');
+        getBetterLocationFix();
+        return;
+    } else if (accuracy > 10000) {
+        updateStatus(`⚠️ Rough location (±${Math.round(accuracy/1000)}km) - Still improving...`);
+    } else if (accuracy > 1000) {
+        updateStatus(`📍 Location found (±${Math.round(accuracy/1000)}km accuracy)`);
+    } else {
+        updateStatus(`📍 Accurate location! (±${Math.round(accuracy)}m)`, 'success');
     }
     
-    console.log('Geolocation is supported');
-    updateStatus("✅ Geolocation supported, requesting permission...");
-    return true;
-}
-
-// Simple location request
-function getLocation() {
-    if (!testGeolocation()) return;
-    
-    console.log('Requesting location with basic options...');
-    
-    navigator.geolocation.getCurrentPosition(
-        function(position) {
-            console.log('SUCCESS: Location received!', position);
-            
-            const lat = position.coords.latitude;
-            const lng = position.coords.longitude;
-            const accuracy = position.coords.accuracy;
-            
-            console.log(`Latitude: ${lat}`);
-            console.log(`Longitude: ${lng}`);
-            console.log(`Accuracy: ${accuracy} meters`);
-            
-            updateStatus(`📍 Location found! (±${Math.round(accuracy)}m)`, 'success');
-            updateDebug({lat, lng}, accuracy);
-            
-            // Update map
-            map.setView([lat, lng], 16);
-            
-            // Add marker
-            if (userMarker) {
-                map.removeLayer(userMarker);
-            }
-            
-            userMarker = L.marker([lat, lng])
-                .addTo(map)
-                .bindPopup(`Your location<br>Lat: ${lat.toFixed(6)}<br>Lng: ${lng.toFixed(6)}<br>Accuracy: ±${Math.round(accuracy)}m`)
-                .openPopup();
-            
-            // Send to server
-            socket.emit("send-location", {
-                latitude: lat,
-                longitude: lng,
-                accuracy: accuracy
-            });
-            
-            // Start watching for updates
-            startWatching();
-        },
-        function(error) {
-            console.error('ERROR: Location request failed', error);
-            
-            let message;
-            switch(error.code) {
-                case error.PERMISSION_DENIED:
-                    message = "❌ Location permission denied. Please allow location access and refresh.";
-                    console.error('User denied the request for Geolocation.');
-                    break;
-                case error.POSITION_UNAVAILABLE:
-                    message = "❌ Location information unavailable.";
-                    console.error('Location information is unavailable.');
-                    break;
-                case error.TIMEOUT:
-                    message = "⏱️ Location request timed out. Trying again...";
-                    console.error('The request to get user location timed out.');
-                    // Try again with less strict settings
-                    setTimeout(() => getLocationLowAccuracy(), 2000);
-                    return;
-                default:
-                    message = "❌ Unknown error occurred.";
-                    console.error('An unknown error occurred.');
-                    break;
-            }
-            
-            updateStatus(message, 'error');
-            updateDebug(null, null);
-        },
-        {
-            enableHighAccuracy: true,
-            timeout: 10000,
-            maximumAge: 0
-        }
-    );
-}
-
-// Fallback with lower accuracy
-function getLocationLowAccuracy() {
-    console.log('Trying with lower accuracy settings...');
-    updateStatus("🔄 Retrying with basic GPS...");
-    
-    navigator.geolocation.getCurrentPosition(
-        function(position) {
-            console.log('SUCCESS with low accuracy:', position);
-            
-            const lat = position.coords.latitude;
-            const lng = position.coords.longitude;
-            const accuracy = position.coords.accuracy;
-            
-            updateStatus(`📍 Location found (basic GPS) (±${Math.round(accuracy)}m)`, 'success');
-            updateDebug({lat, lng}, accuracy);
-            
-            map.setView([lat, lng], 14);
-            
-            if (userMarker) {
-                map.removeLayer(userMarker);
-            }
-            
-            userMarker = L.marker([lat, lng])
-                .addTo(map)
-                .bindPopup(`Your location (basic GPS)<br>Lat: ${lat.toFixed(6)}<br>Lng: ${lng.toFixed(6)}<br>Accuracy: ±${Math.round(accuracy)}m`)
-                .openPopup();
-            
-            socket.emit("send-location", {
-                latitude: lat,
-                longitude: lng,
-                accuracy: accuracy
-            });
-        },
-        function(error) {
-            console.error('Even low accuracy failed:', error);
-            updateStatus("❌ Could not get location at all", 'error');
-            
-            // Show manual location option
-            showManualLocationOption();
-        },
-        {
-            enableHighAccuracy: false,
-            timeout: 15000,
-            maximumAge: 60000
-        }
-    );
-}
-
-// Manual location input as last resort
-function showManualLocationOption() {
-    const popup = L.popup()
-        .setLatLng([0, 0])
-        .setContent(`
-            <div>
-                <p><strong>Can't get your location automatically</strong></p>
-                <p>Click anywhere on the map to set your location manually</p>
-            </div>
-        `)
-        .openOn(map);
-    
-    map.on('click', function(e) {
-        const lat = e.latlng.lat;
-        const lng = e.latlng.lng;
+    // Center map on user location if first time
+    if (!isLocationFound) {
+        let zoomLevel = 16;
+        if (accuracy > 10000) zoomLevel = 10;
+        else if (accuracy > 5000) zoomLevel = 12;
+        else if (accuracy > 1000) zoomLevel = 14;
+        else if (accuracy > 100) zoomLevel = 15;
         
-        console.log('Manual location set:', lat, lng);
-        
-        if (userMarker) {
-            map.removeLayer(userMarker);
-        }
-        
-        userMarker = L.marker([lat, lng])
-            .addTo(map)
-            .bindPopup(`Manual location<br>Lat: ${lat.toFixed(6)}<br>Lng: ${lng.toFixed(6)}`)
-            .openPopup();
-        
-        updateStatus("📍 Manual location set", 'success');
-        updateDebug({lat, lng}, 'Manual');
-        
-        socket.emit("send-location", {
-            latitude: lat,
-            longitude: lng,
-            accuracy: 1000, // Large accuracy for manual location
-            manual: true
+        map.flyTo({
+            center: [longitude, latitude],
+            zoom: zoomLevel,
+            duration: 2000
         });
-        
-        map.off('click'); // Remove click handler
-        popup.remove(); // Remove popup
+        isLocationFound = true;
+    }
+    
+    // Update user marker
+    updateUserMarker(longitude, latitude, accuracy);
+    
+    // Send to server
+    socket.emit("send-location", {
+        latitude: latitude,
+        longitude: longitude,
+        accuracy: accuracy,
+        heading: heading,
+        speed: speed,
+        timestamp: timestamp
     });
 }
 
-// Start continuous tracking with improved accuracy checking
-function startWatching() {
-    console.log('Starting continuous location tracking...');
-    
-    navigator.geolocation.watchPosition(
-        function(position) {
-            const lat = position.coords.latitude;
-            const lng = position.coords.longitude;
-            const accuracy = position.coords.accuracy;
-            
-            // Only update if accuracy is reasonable or better than before
-            const currentAccuracy = parseFloat(document.getElementById('debug-accuracy').textContent.match(/\d+/)?.[0] || '999999');
-            
-            if (accuracy < currentAccuracy * 1.5) { // Only update if significantly better or similar accuracy
-                console.log('Location update (good accuracy):', lat, lng, accuracy);
-                
-                updateDebug({lat, lng}, accuracy);
-                
-                if (userMarker) {
-                    userMarker.setLatLng([lat, lng]);
-                    userMarker.setPopupContent(`Your location<br>Lat: ${lat.toFixed(6)}<br>Lng: ${lng.toFixed(6)}<br>Accuracy: ±${accuracy > 1000 ? Math.round(accuracy/1000) + 'km' : Math.round(accuracy) + 'm'}`);
-                }
-                
-                socket.emit("send-location", {
-                    latitude: lat,
-                    longitude: lng,
-                    accuracy: accuracy
-                });
-            } else {
-                console.log('Skipping location update - poor accuracy:', accuracy);
-            }
-        },
-        function(error) {
-            console.warn('Watch position error:', error);
-        },
-        {
-            enableHighAccuracy: true,
-            timeout: 10000,
-            maximumAge: 5000  // Allow slightly older readings to avoid constant poor updates
-        }
-    );
+function onLocationUpdate(position) {
+    if (!trackingEnabled) return;
+    onLocationSuccess(position);
 }
 
-// Handle incoming locations from other users
+function onLocationError(error) {
+    let message = "";
+    
+    switch(error.code) {
+        case error.PERMISSION_DENIED:
+            message = "❌ Location access denied. Please allow location access and refresh the page.";
+            break;
+        case error.POSITION_UNAVAILABLE:
+            message = "❌ Location information is unavailable. Try moving to an area with better GPS signal.";
+            break;
+        case error.TIMEOUT:
+            message = "⏱️ Location request timed out. Retrying...";
+            setTimeout(() => initializeLocation(), 3000);
+            return;
+        default:
+            message = "❌ An unknown error occurred while retrieving location.";
+            break;
+    }
+    
+    updateStatus(message, 'error');
+    console.error('Geolocation error:', error);
+}
+
+function getBetterLocationFix() {
+    console.log('Attempting to get better location fix...');
+    let attemptCount = 0;
+    const maxAttempts = 5;
+    
+    function tryBetterFix() {
+        attemptCount++;
+        console.log(`Location fix attempt ${attemptCount}/${maxAttempts}`);
+        
+        updateStatus(`🎯 Improving location accuracy... (${attemptCount}/${maxAttempts})`);
+        
+        navigator.geolocation.getCurrentPosition(
+            function(position) {
+                const accuracy = position.coords.accuracy;
+                console.log(`Fix attempt ${attemptCount} - Accuracy: ${accuracy}m`);
+                
+                if (accuracy < 50 || attemptCount >= maxAttempts) {
+                    onLocationSuccess(position);
+                } else {
+                    setTimeout(tryBetterFix, 2000);
+                }
+            },
+            function(error) {
+                console.error(`Fix attempt ${attemptCount} failed:`, error);
+                if (attemptCount < maxAttempts) {
+                    setTimeout(tryBetterFix, 2000);
+                } else {
+                    updateStatus("❌ Could not improve accuracy", 'error');
+                }
+            },
+            {
+                enableHighAccuracy: true,
+                timeout: 15000,
+                maximumAge: 1000
+            }
+        );
+    }
+    
+    tryBetterFix();
+}
+
+function updateUserMarker(lng, lat, accuracy) {
+    // Remove existing user marker and accuracy circle
+    if (userMarker) {
+        userMarker.remove();
+    }
+    if (userAccuracyCircle) {
+        map.removeLayer('user-accuracy-circle');
+        map.removeSource('user-accuracy-source');
+        userAccuracyCircle = null;
+    }
+    
+    // Create new user marker
+    const el = createMarkerElement(true, accuracy);
+    userMarker = new maplibregl.Marker(el)
+        .setLngLat([lng, lat])
+        .setPopup(new maplibregl.Popup().setHTML(`
+            <div style="font-size: 13px;">
+                <strong>📍 Your Location</strong><br>
+                <strong>Lat:</strong> ${lat.toFixed(6)}<br>
+                <strong>Lng:</strong> ${lng.toFixed(6)}<br>
+                <strong>Accuracy:</strong> ±${Math.round(accuracy)}m
+            </div>
+        `))
+        .addTo(map);
+    
+    // Add accuracy circle if reasonable accuracy
+    if (accuracy && accuracy < 10000) {
+        const circleColor = accuracy < 100 ? '#28a745' : accuracy < 1000 ? '#ffc107' : '#dc3545';
+        
+        // Add accuracy circle source and layer
+        map.addSource('user-accuracy-source', {
+            type: 'geojson',
+            data: {
+                type: 'Feature',
+                geometry: {
+                    type: 'Point',
+                    coordinates: [lng, lat]
+                }
+            }
+        });
+        
+        map.addLayer({
+            id: 'user-accuracy-circle',
+            type: 'circle',
+            source: 'user-accuracy-source',
+            paint: {
+                'circle-radius': {
+                    stops: [
+                        [0, 0],
+                        [20, accuracy * 0.01] // Approximate conversion for circle radius
+                    ]
+                },
+                'circle-color': circleColor,
+                'circle-opacity': 0.1,
+                'circle-stroke-color': circleColor,
+                'circle-stroke-width': 2,
+                'circle-stroke-opacity': 0.5
+            }
+        });
+        
+        userAccuracyCircle = true;
+    }
+}
+
+// Socket event handlers
 socket.on("receive-location", function(data) {
-    const { id, latitude, longitude } = data;
+    const { id, latitude, longitude, accuracy } = data;
     
     if (id === socket.id) return; // Skip own location
     
     console.log('Received location from user:', id, latitude, longitude);
     
     if (markers[id]) {
-        markers[id].setLatLng([latitude, longitude]);
+        // Update existing marker
+        markers[id].setLngLat([longitude, latitude]);
     } else {
-        markers[id] = L.marker([latitude, longitude], {
-            icon: L.icon({
-                iconUrl: 'data:image/svg+xml;base64,' + btoa(`
-                    <svg width="25" height="41" viewBox="0 0 25 41" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M12.5 0C5.596 0 0 5.596 0 12.5c0 12.5 12.5 28.5 12.5 28.5s12.5-16 12.5-28.5C25 5.596 19.404 0 12.5 0z" fill="#dc3545"/>
-                        <circle cx="12.5" cy="12.5" r="5" fill="white"/>
-                    </svg>
-                `),
-                iconSize: [25, 41],
-                iconAnchor: [12, 41]
-            })
-        }).addTo(map);
-        
-        markers[id].bindPopup(`Other user<br>ID: ${id.substring(0, 8)}...`);
+        // Create new marker for other user
+        const el = createMarkerElement(false);
+        markers[id] = new maplibregl.Marker(el)
+            .setLngLat([longitude, latitude])
+            .setPopup(new maplibregl.Popup().setHTML(`
+                <div style="font-size: 13px;">
+                    <strong>👤 Other User</strong><br>
+                    <strong>ID:</strong> ${id.substring(0, 8)}...<br>
+                    <strong>Lat:</strong> ${latitude.toFixed(6)}<br>
+                    <strong>Lng:</strong> ${longitude.toFixed(6)}
+                </div>
+            `))
+            .addTo(map);
     }
 });
 
 socket.on("user-disconnected", function(id) {
+    console.log(`User ${id} disconnected`);
     if (markers[id]) {
-        map.removeLayer(markers[id]);
+        markers[id].remove();
         delete markers[id];
     }
 });
@@ -295,25 +395,113 @@ socket.on("user-count", function(count) {
     updateDebug(null, null, count);
 });
 
-// Connection status
 socket.on('connect', function() {
     console.log('Connected to server:', socket.id);
     updateStatus("🔗 Connected, getting location...");
+    updateDebug(null, null, 0, 'Connected');
 });
 
 socket.on('disconnect', function() {
     console.log('Disconnected from server');
     updateStatus("❌ Disconnected", 'error');
+    updateDebug(null, null, 0, 'Disconnected');
 });
 
-// Start everything
-console.log('=== LOCATION TRACKER STARTING ===');
+// Map control handlers
+document.getElementById('center-location').addEventListener('click', function() {
+    if (userMarker) {
+        const lngLat = userMarker.getLngLat();
+        map.flyTo({
+            center: [lngLat.lng, lngLat.lat],
+            zoom: 16,
+            duration: 1500
+        });
+    } else {
+        updateStatus("📍 Location not found yet", 'error');
+    }
+});
+
+document.getElementById('toggle-tracking').addEventListener('click', function() {
+    trackingEnabled = !trackingEnabled;
+    const btn = this;
+    
+    if (trackingEnabled) {
+        btn.textContent = '⏸️';
+        btn.title = 'Pause tracking';
+        updateStatus("▶️ Tracking resumed", 'success');
+        if (!watchId) {
+            watchId = navigator.geolocation.watchPosition(
+                onLocationUpdate,
+                onLocationError,
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 5000
+                }
+            );
+        }
+    } else {
+        btn.textContent = '▶️';
+        btn.title = 'Resume tracking';
+        updateStatus("⏸️ Tracking paused");
+        if (watchId) {
+            navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+        }
+    }
+});
+
+document.getElementById('clear-markers').addEventListener('click', function() {
+    // Clear other user markers
+    Object.values(markers).forEach(marker => marker.remove());
+    Object.keys(markers).forEach(key => delete markers[key]);
+    updateStatus("🗑️ Cleared all user markers");
+});
+
+document.getElementById('toggle-style').addEventListener('click', function() {
+    currentStyleIndex = (currentStyleIndex + 1) % styleNames.length;
+    const styleName = styleNames[currentStyleIndex];
+    
+    map.setStyle(mapStyles[styleName]);
+    updateStatus(`🗺️ Switched to ${styleName} style`);
+    
+    this.textContent = styleName === 'street' ? '🗺️' : 
+                      styleName === 'satellite' ? '🛰️' : '🌙';
+});
+
+// Initialize when map is loaded
+map.on('load', function() {
+    console.log('Map loaded successfully');
+    
+    // Add map click handler for manual location setting
+    map.on('click', function(e) {
+        if (!userMarker) {
+            const lng = e.lngLat.lng;
+            const lat = e.lngLat.lat;
+            
+            console.log('Manual location set:', lat, lng);
+            updateUserMarker(lng, lat, 1000);
+            updateStatus("📍 Manual location set", 'success');
+            updateDebug({lng, lat}, 'Manual');
+            
+            socket.emit("send-location", {
+                latitude: lat,
+                longitude: lng,
+                accuracy: 1000,
+                manual: true
+            });
+        }
+    });
+});
+
+// Start location tracking when everything is ready
+console.log('=== MAPLIBRE LOCATION TRACKER STARTING ===');
 console.log('Browser:', navigator.userAgent);
 console.log('HTTPS:', window.location.protocol === 'https:');
 console.log('Geolocation available:', !!navigator.geolocation);
 
-// Wait a moment then start
+// Initialize location tracking
 setTimeout(() => {
     updateStatus("🚀 Starting location detection...");
-    getLocation();
+    initializeLocation();
 }, 500);

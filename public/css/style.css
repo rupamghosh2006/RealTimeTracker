@@ -1,3 +1,4 @@
+/* Reset */
 * {
     margin: 0;
     padding: 0;
@@ -17,6 +18,65 @@ html, body {
     z-index: 1;
 }
 
+/* MapLibre GL JS specific styles */
+.maplibregl-popup-content {
+    font-family: inherit;
+    border-radius: 8px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+    padding: 8px 12px;
+}
+
+.maplibregl-popup-tip {
+    border-radius: 2px;
+}
+
+.maplibregl-ctrl-attrib {
+    font-size: 10px;
+    background: rgba(255,255,255,0.8) !important;
+    backdrop-filter: blur(5px);
+}
+
+/* Custom marker styles */
+.custom-marker {
+    cursor: pointer;
+    transition: transform 0.2s ease;
+}
+
+.custom-marker:hover {
+    transform: scale(1.1);
+}
+
+.marker-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 3px solid white;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    position: relative;
+}
+
+.marker-dot.current {
+    background-color: #007bff;
+    animation: pulse 2s infinite;
+}
+
+.marker-dot.other {
+    background-color: #dc3545;
+}
+
+/* Pulse animation for current user */
+@keyframes pulse {
+    0% {
+        box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 0 rgba(0, 123, 255, 0.7);
+    }
+    70% {
+        box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 12px rgba(0, 123, 255, 0);
+    }
+    100% {
+        box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 0 rgba(0, 123, 255, 0);
+    }
+}
+
 /* Status Indicator */
 .status-indicator {
     position: absolute;
@@ -33,6 +93,8 @@ html, body {
     backdrop-filter: blur(10px);
     border: 1px solid rgba(255,255,255,0.2);
     transition: all 0.3s ease;
+    max-width: 90vw;
+    text-align: center;
 }
 
 .status-indicator.active {
@@ -73,6 +135,7 @@ html, body {
 .debug-item {
     margin: 4px 0;
     padding: 2px 0;
+    word-wrap: break-word;
 }
 
 /* Instructions Panel */
@@ -172,60 +235,6 @@ html, body {
     transform: scale(0.95);
 }
 
-/* Custom marker styles */
-.leaflet-popup-content {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    font-size: 13px;
-    line-height: 1.4;
-    margin: 8px 12px;
-}
-
-.leaflet-popup-content-wrapper {
-    border-radius: 8px;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.15);
-}
-
-.leaflet-popup-tip {
-    border-radius: 2px;
-}
-
-/* Custom user markers */
-.user-marker {
-    background: transparent;
-    border: none;
-}
-
-.marker-dot {
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    border: 3px solid white;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-    position: relative;
-}
-
-.marker-dot.current {
-    background-color: #007bff;
-    animation: pulse 2s infinite;
-}
-
-.marker-dot.other {
-    background-color: #dc3545;
-}
-
-/* Pulse animation for current user */
-@keyframes pulse {
-    0% {
-        box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 0 rgba(0, 123, 255, 0.7);
-    }
-    70% {
-        box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 12px rgba(0, 123, 255, 0);
-    }
-    100% {
-        box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 0 rgba(0, 123, 255, 0);
-    }
-}
-
 /* Responsive Design */
 @media (max-width: 768px) {
     .debug-panel {
@@ -235,19 +244,19 @@ html, body {
         max-width: none;
         font-size: 10px;
     }
-    
+
     .instructions-panel {
         bottom: 70px;
         left: 10px;
         right: 10px;
         max-width: none;
     }
-    
+
     .map-controls {
         bottom: 10px;
         right: 10px;
     }
-    
+
     .control-btn {
         width: 35px;
         height: 35px;
@@ -255,7 +264,7 @@ html, body {
     }
 }
 
-/* Loading animation */
+/* Fade-in animation */
 @keyframes fadeIn {
     from { opacity: 0; transform: translateY(-10px); }
     to { opacity: 1; transform: translateY(0); }
