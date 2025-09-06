@@ -3,18 +3,82 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Real-time Tracking App</title>
-    <link rel="stylesheet" href="/css/style.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <title>Real-time Location Tracker</title>
     
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" 
+          integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" 
+          crossorigin="anonymous" referrerpolicy="no-referrer" />
+    
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
+    <!-- Main Map Container -->
     <div id="map"></div>
     
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet-src.min.js" integrity="sha512-3/WyQrhTdqSVmSifQS62akgtNBhZha2lS44TnoN9Jk3J01FvsKK4suVmz6t5FtccGb5iJw58GoFhBjPE5EPc8Q==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <!-- Status Indicator -->
+    <div id="status" class="status-indicator">🚀 Starting location tracker...</div>
     
-    <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" integrity="sha384-mkQ3/7FUtcGyoppY6bz/PORYoGqOl7/aSUMn2ymDOJcapfS6PHqxhRTMh1RR0Q6+" crossorigin="anonymous"></script>
+    <!-- Debug Panel -->
+    <div id="debug" class="debug-panel">
+        <div class="debug-title">🔍 Debug Info</div>
+        <div id="debug-coords" class="debug-item">Coordinates: Not available</div>
+        <div id="debug-accuracy" class="debug-item">Accuracy: Unknown</div>
+        <div id="debug-users" class="debug-item">Connected users: 0</div>
+        <div id="debug-connection" class="debug-item">Status: Connecting...</div>
+    </div>
     
+    <!-- Instructions Panel -->
+    <div id="instructions" class="instructions-panel">
+        <div class="instructions-title">📍 Location Tracker</div>
+        <div class="instructions-content">
+            <div>1. Allow location access when prompted</div>
+            <div>2. Wait for GPS to find your location</div>
+            <div>3. Your location shows as a blue marker</div>
+            <div>4. Other users appear as red markers</div>
+        </div>
+        <button id="close-instructions" class="close-btn">×</button>
+    </div>
+    
+    <!-- Map Controls -->
+    <div id="controls" class="map-controls">
+        <button id="center-location" class="control-btn" title="Center on my location">📍</button>
+        <button id="toggle-tracking" class="control-btn" title="Toggle tracking">⏸️</button>
+        <button id="clear-markers" class="control-btn" title="Clear all markers">🗑️</button>
+    </div>
+    
+    <!-- Scripts -->
+    <!-- Leaflet JavaScript -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet-src.min.js" 
+            integrity="sha512-3/WyQrhTdqSVmSifQS62akgtNBhZha2lS44TnoN9Jk3J01FvsKK4suVmz6t5FtccGb5iJw58GoFhBjPE5EPc8Q==" 
+            crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    
+    <!-- Socket.IO JavaScript -->
+    <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" 
+            integrity="sha384-mkQ3/7FUtcGyoppY6bz/PORYoGqOl7/aSUMn2ymDOJcapfS6PHqxhRTMh1RR0Q6+" 
+            crossorigin="anonymous"></script>
+    
+    <!-- Custom JavaScript -->
     <script src="/js/script.js"></script>
+    
+    <!-- Initialize app when page loads -->
+    <script>
+        // Close instructions panel
+        document.getElementById('close-instructions').addEventListener('click', function() {
+            document.getElementById('instructions').style.display = 'none';
+        });
+        
+        // Auto-hide instructions after 10 seconds
+        setTimeout(function() {
+            const instructions = document.getElementById('instructions');
+            if (instructions) {
+                instructions.style.opacity = '0.7';
+                setTimeout(() => {
+                    instructions.style.display = 'none';
+                }, 5000);
+            }
+        }, 10000);
+    </script>
 </body>
 </html>
